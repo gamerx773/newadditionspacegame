@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Deep Space Hunter</title>
+    <style>
+        body { margin: 0; background: #020205; color: #00f2ff; overflow: hidden; font-family: sans-serif; touch-action: none; }
+        canvas { display: block; position: absolute; top: 0; left: 0; z-index: 1; }
+        
+        /* THE FORTRESS: This sits ABOVE the game no matter what */
+        #ui-layer {
+            position: absolute; inset: 0; display: flex; flex-direction: column;
+            justify-content: center; align-items: center; background: rgba(0,0,0,0.8);
+            z-index: 999; text-align: center;
+        }
+
+        h1 { font-size: 3rem; margin: 0 0 20px 0; text-shadow: 0 0 20px #00f2ff; }
+        
+        /* THE BUTTON: Simplified for maximum compatibility */
+        #start-btn {
+            padding: 25px 60px; font-size: 1.8rem; font-weight: bold;
+            background: #00f2ff; color: #000; border: none; cursor: pointer;
+            border-radius: 8px; box-shadow: 0 0 30px #00f2ff;
+            pointer-events: auto !important;
+        }
+
+        #hud { position: absolute; top: 20px; left: 20px; font-size: 1.2rem; z-index: 100; color: #fff; display: none; }
+    </style>
+</head>
+<body>
+
+    <div id="hud">SCORE: 0 | BEST: 0</div>
+
+    <div id="ui-layer">
+        <h1 id="title">DEEP SPACE</h1>
+        <p id="best-display" style="color:#ff00ff; margin-bottom: 20px;">BEST: 0</p>
+        <button id="start-btn" onclick="play()">LAUNCH MISSION</button>
+    </div>
+
+    <canvas id="c"></canvas>
+
+    <script>
+        const canvas = document.getElementById('c');
+        const ctx = canvas.getContext('2d');
+        const ui = document.getElementById('ui-layer');
+        const hud = document.getElementById('hud');
+        const bestDisplay = document.getElementById('best-display');
+
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        let active = false, score = 0;
+        let best = localStorage.getItem('ds_best_v3') || 0;
+        let player = { x: canvas.width/2, y: canvas.height/2, r: 18, a: 0 };
+        let asteroids = [], bullets = [], stars = [];
+        let mouse = { x: canvas.width/2, y: canvas.height/2 };
+
+        bestDisplay.innerText = "PERSONAL BEST: " + best;
+
+        // Background Starfield
+        for(let i=0; i<100; i++) stars.push({x: Math.random()*canvas.width, y: Math.random()*canvas.height, v: Math.random()*0.5+0.1});
+
+        // THE START FUNCTION
+        function play() {
+            active = true;
+            score = 0;
+            asteroids = [];
+            bullets = [];
+            ui.style.display = 'none'; // Hide the menu
+            hud.style.display = 'block'; // Show the score
+            spawn();
+            loop();
+        }
+
+        function spawn() {
+            if(!active) return;
+            const r = 25 + Math.random() * 35;
+            let x = Math.random() < 0.5 ? -r : canvas.width + r;
+            let y = Math.random() * canvas.height;
+            const ang = Math.atan2(player.y - y, player.x - x);
+            
+            // Jagged Shape
+            const shape = [];
+            for(let i=0; i<8; i++) {
+                const a = (i/8) * Math.PI * 2;
+                shape.push({x: Math.cos(a)*(r*(0.7+Math.random()*0.4)), y: Math.sin(a)*(r*(0.7+Math.random()*0.4))});
+            }
+            asteroids.push({x, y, r, vx: Math.cos(ang)*(2+score/300), vy: Math.sin(ang)*(2+score/300), shape});
+            setTimeout(spawn, 1000 - Math.min(score, 700));
+        }
+
+        window.onmousemove = e => { mouse.x = e.clientX; mouse.y = e.clientY; };
+        window.onmousedown = () => { if(active) bullets.push({x:player.x, y:player.y, vx:Math.cos(player.a)*12, vy:Math.sin(player.a)*12}); };
+
+        function loop() {
+            if(!active) return;
+            ctx.fillStyle = '#020205';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Stars
+            ctx.fillStyle = "#fff";
+            stars.forEach(s => { ctx.fillRect(s.x, s.y, 1, 1); s.y += s.v; if(s.y > canvas.height) s.y = 0; });
+
+            // Player
+            player.x += (mouse.x - player.x) * 0.1;
+            player.y += (mouse.y - player.y) * 0.1;
+            player.a = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+            
+            ctx.save();
+            ctx.translate(player.x, player.y); ctx.rotate(player.a);
+            ctx.strokeStyle = '#00f2ff'; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.moveTo(20, 0); ctx.lineTo(-12, -15); ctx.lineTo(-12, 15); ctx.closePath(); ctx.stroke();
+            ctx.restore();
+
+            // Bullets
+            bullets.forEach((b, i) => {
+                b.x += b.vx; b.y += b.vy;
+                ctx.fillStyle = '#ff0'; ctx.fillRect(b.x, b.y, 4, 4);
+                if(b.x<0 || b.x>canvas.width || b.y<0 || b.y>canvas.height) bullets.splice(i, 1);
+            });
+
+            // Asteroids
+            asteroids.forEach((a, i) => {
+                a.x += a.vx; a.y += a.vy;
+                ctx.strokeStyle = '#666'; ctx.beginPath();
+                ctx.moveTo(a.x + a.shape[0].x, a.y + a.shape[0].y);
+                a.shape.forEach(p => ctx.lineTo(a.x + p.x, a.y + p.y));
+                ctx.closePath(); ctx.stroke();
+
+                bullets.forEach((b, bi) => {
+                    if(Math.hypot(a.x - b.x, a.y - b.y) < a.r) {
+                        asteroids.splice(i, 1); bullets.splice(bi, 1);
+                        score += 10; hud.innerText = `SCORE: ${score} | BEST: ${best}`;
+                    }
+                });
+
+                if(Math.hypot(a.x - player.x, a.y - player.y) < a.r + 15) {
+                    active = false;
+                    if(score > best) { best = score; localStorage.setItem('ds_best_v3', best); }
+                    ui.style.display = 'flex';
+                    document.getElementById('title').innerText = "GAME OVER";
+                    bestDisplay.innerText = "BEST: " + best;
+                }
+            });
+
+            requestAnimationFrame(loop);
+        }
+    </script>
+</body>
+</html>
